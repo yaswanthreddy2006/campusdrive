@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import {
@@ -19,8 +19,7 @@ import {
   ChevronRight,
   Sparkles,
 } from 'lucide-react'
-import { ConfirmationResult, RecaptchaVerifier, signInWithPhoneNumber } from 'firebase/auth'
-import { auth } from '@/lib/firebase'
+
 
 export default function DriverAuthPage() {
   const router = useRouter()
@@ -56,10 +55,8 @@ export default function DriverAuthPage() {
     vehicleNumber?: string
   } | null>(null)
 
-  // Firebase state
-  const [confirmationResult, setConfirmationResult] = useState<ConfirmationResult | null>(null)
-  const [firebaseIdToken, setFirebaseIdToken] = useState<string | null>(null)
-  const recaptchaVerifierRef = useRef<RecaptchaVerifier | null>(null)
+  // OTP state
+  const [verificationToken, setVerificationToken] = useState<string | null>(null)
 
   // Countdown timer for resend OTP
   useEffect(() => {
@@ -71,35 +68,6 @@ export default function DriverAuthPage() {
     }
     return () => clearInterval(interval)
   }, [resendTimer])
-
-  // Cleanup recaptcha on unmount
-  useEffect(() => {
-    return () => {
-      if (recaptchaVerifierRef.current) {
-        try {
-          recaptchaVerifierRef.current.clear()
-        } catch {
-          // Ignore
-        }
-        recaptchaVerifierRef.current = null
-      }
-    }
-  }, [])
-
-  const initRecaptcha = () => {
-    if (!recaptchaVerifierRef.current) {
-      recaptchaVerifierRef.current = new RecaptchaVerifier(auth, 'recaptcha-container', {
-        size: 'invisible',
-        callback: () => {
-          // reCAPTCHA solved
-        },
-        'expired-callback': () => {
-          setError('reCAPTCHA expired. Please try sending OTP again.')
-        },
-      })
-    }
-    return recaptchaVerifierRef.current
-  }
 
   // ==========================================
   // 1. LOGIN WITH M-PIN
@@ -182,35 +150,34 @@ export default function DriverAuthPage() {
     setLoading(true)
 
     try {
-      const appVerifier = initRecaptcha()
-      const formattedPhone = cleanDigits.startsWith('91') && cleanDigits.length === 12
-        ? `+${cleanDigits}`
-        : `+91${cleanDigits.slice(-10)}`
+      const formattedPhone = cleanDigits.slice(-10)
 
-      const confirmation = await signInWithPhoneNumber(auth, formattedPhone, appVerifier)
-      setConfirmationResult(confirmation)
+      const res = await fetch('/api/driver/otp/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: formattedPhone }),
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        if (data.alreadyRegistered || data.error?.includes('already registered')) {
+          setLoginPhone(formattedPhone)
+          setView('login')
+          setRegisterStep('phone')
+          setError('This mobile number is already registered. Please log in using your registered mobile number and MPIN.')
+          return
+        }
+        throw new Error(data.error || 'Failed to send OTP.')
+      }
+
       setRegisterStep('otp')
       setResendTimer(60)
-      setSuccess(`Verification OTP sent to ${formattedPhone}!`)
+      setSuccess(`Verification OTP sent to +91 ${formattedPhone}!`)
     } catch (err: unknown) {
-      console.error('Firebase SMS error:', err)
+      console.error('OTP SMS error:', err)
       const msg = err instanceof Error ? err.message : 'Failed to send OTP.'
-      if (msg.includes('auth/operation-not-allowed')) {
-        setError('Phone auth region not allowed or disabled. Please enable India (+91) in Firebase Console.')
-      } else if (msg.includes('auth/invalid-phone-number')) {
-        setError('Invalid mobile number format.')
-      } else {
-        setError(msg)
-      }
-
-      if (recaptchaVerifierRef.current) {
-        try {
-          recaptchaVerifierRef.current.clear()
-        } catch {
-          // Ignore
-        }
-        recaptchaVerifierRef.current = null
-      }
+      setError(msg)
     } finally {
       setLoading(false)
     }
@@ -224,29 +191,34 @@ export default function DriverAuthPage() {
     setError(null)
     setSuccess(null)
 
-    if (!otp || otp.length !== 6) {
-      setError('Please enter the 6-digit OTP code.')
-      return
-    }
-
-    if (!confirmationResult) {
-      setError('OTP session expired. Please request a new code.')
-      setRegisterStep('phone')
+    if (!otp || otp.length < 4) {
+      setError('Please enter the OTP verification code.')
       return
     }
 
     setLoading(true)
 
     try {
-      const userCredential = await confirmationResult.confirm(otp)
-      const token = await userCredential.user.getIdToken()
-      setFirebaseIdToken(token)
+      const cleanDigits = phone.replace(/\D/g, '').slice(-10)
 
+      const res = await fetch('/api/driver/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: cleanDigits, code: otp }),
+      })
+
+      const data = await res.json()
+
+      if (!res.ok) {
+        throw new Error(data.error || 'Incorrect OTP code. Please enter the valid code received on your phone.')
+      }
+
+      setVerificationToken(data.verificationToken)
       setSuccess('Phone number verified! Now configure your Vehicle and M-PIN.')
       setRegisterStep('vehicle_pin')
     } catch (err: unknown) {
       console.error('OTP error:', err)
-      setError('Incorrect OTP code. Please enter the valid code received on your phone.')
+      setError(err instanceof Error ? err.message : 'Incorrect OTP code. Please enter the valid code received on your phone.')
     } finally {
       setLoading(false)
     }
@@ -278,13 +250,15 @@ export default function DriverAuthPage() {
     setLoading(true)
 
     try {
+      const cleanPhoneDigits = phone.replace(/\D/g, '').slice(-10)
+
       const res = await fetch('/api/driver/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: name.trim(),
-          phone: phone.replace(/\D/g, '').slice(-10),
-          idToken: firebaseIdToken,
+          phone: cleanPhoneDigits,
+          verificationToken,
           vehicleName: vehicleName.trim() || 'KARE Campus Shuttle',
           vehicleNumber: vehicleNumber.trim().toUpperCase(),
           mpin,
@@ -294,12 +268,19 @@ export default function DriverAuthPage() {
       const data = await res.json()
 
       if (!res.ok) {
+        if (data.alreadyRegistered || data.error?.includes('already registered')) {
+          setLoginPhone(cleanPhoneDigits)
+          setView('login')
+          setRegisterStep('phone')
+          setError('This mobile number is already registered. Please log in using your registered mobile number and MPIN.')
+          return
+        }
         throw new Error(data.error || 'Failed to submit registration.')
       }
 
       setPendingInfo({
         name: name.trim(),
-        phone: phone.replace(/\D/g, '').slice(-10),
+        phone: cleanPhoneDigits,
         vehicleNumber: data.driver?.vehicleNumber || vehicleNumber.trim().toUpperCase(),
       })
 
@@ -347,8 +328,7 @@ export default function DriverAuthPage() {
       <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 left-1/2 -translate-x-1/2 w-80 h-80 bg-blue-600/10 rounded-full blur-3xl pointer-events-none" />
 
-      {/* Invisible Firebase Recaptcha Container */}
-      <div id="recaptcha-container" />
+
 
       <div className="relative w-full max-w-md bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-3xl p-5 sm:p-8 shadow-2xl space-y-5 sm:space-y-6">
         
@@ -634,7 +614,7 @@ export default function DriverAuthPage() {
                     />
                   </div>
                   <p className="text-[11px] text-slate-500">
-                    We will send a 6-digit OTP code to verify this phone number.
+                    We will send an OTP code to verify this phone number.
                   </p>
                 </div>
 
@@ -667,7 +647,7 @@ export default function DriverAuthPage() {
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between">
                     <label className="block text-xs font-medium text-slate-300">
-                      Enter 6-Digit OTP Code
+                      Enter OTP Code
                     </label>
                     <button
                       type="button"
@@ -683,7 +663,7 @@ export default function DriverAuthPage() {
                       type="text"
                       inputMode="numeric"
                       maxLength={6}
-                      placeholder="••••••"
+                      placeholder="••••"
                       value={otp}
                       onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))}
                       className="w-full py-3.5 rounded-2xl bg-slate-950 border border-slate-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-slate-100 placeholder-slate-600 outline-none font-mono tracking-[0.5em] transition-all text-center text-xl font-bold"
@@ -696,7 +676,7 @@ export default function DriverAuthPage() {
                 <button
                   id="driver-verify-otp-btn"
                   type="submit"
-                  disabled={loading || otp.length !== 6}
+                  disabled={loading || otp.length < 4}
                   className="w-full py-3 px-6 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-slate-950 font-bold text-sm transition-all duration-200 shadow-lg shadow-amber-950/50 hover:shadow-amber-900/60 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {loading ? (

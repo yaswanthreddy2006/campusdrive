@@ -62,16 +62,20 @@ export const authOptions: NextAuthOptions = {
     },
     async jwt({ token, user }) {
       try {
+        const email = (user?.email || (token.email as string) || '').toLowerCase().trim()
+        const isAdmin = email === 'yaswanthputluru@gmail.com'
 
-        const email = user?.email || (token.email as string)
-        if (email && !token.id) {
-          const normalizedEmail = email.toLowerCase().trim()
+        if (isAdmin) {
+          token.role = 'ADMIN'
+        }
+
+        if (email && (!token.id || !token.role)) {
           const dbUser = await prisma.user.findUnique({
-            where: { email: normalizedEmail },
+            where: { email },
           })
           if (dbUser) {
             token.id = dbUser.id
-            token.role = dbUser.role
+            token.role = isAdmin ? 'ADMIN' : dbUser.role
             token.registerNum = dbUser.registerNum
           }
         }
@@ -83,8 +87,11 @@ export const authOptions: NextAuthOptions = {
     async session({ session, token }) {
       try {
         if (session.user) {
-          session.user.id = token.id as string
-          session.user.role = token.role as string
+          const email = (session.user.email || (token.email as string) || '').toLowerCase().trim()
+          const isAdmin = email === 'yaswanthputluru@gmail.com'
+
+          session.user.id = (token.id as string) || (token.sub as string)
+          session.user.role = isAdmin ? 'ADMIN' : ((token.role as string) || 'STUDENT')
           session.user.registerNum = token.registerNum as string | null
         }
       } catch (error) {

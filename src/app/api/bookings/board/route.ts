@@ -134,7 +134,7 @@ export async function POST(req: Request) {
     })
 
     // Instant real-time broadcast to student and driver!
-    const { broadcastRealtimeEvent } = await import('@/lib/realtime')
+    const { broadcastRealtimeEvent } = await import('@/server/realtime/realtime')
     broadcastRealtimeEvent(`student_${booking.studentId}`, 'booking_updated', updatedBooking)
     broadcastRealtimeEvent(`vehicle_${booking.vehicleId}`, 'booking_updated', updatedBooking)
 

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/authOptions'
+import { authOptions } from '@/server/auth/authOptions'
 
 export const dynamic = 'force-dynamic'
 
@@ -37,8 +37,8 @@ export async function GET() {
     })
     const dailyTotalRevenue = dailyRevenueResult._sum.fareAmount || 0
 
-    // Telemetry Watchdog: vehicles with no GPS update in last 15s drop to offline
-    const STALE_CUTOFF_MS = 15 * 1000
+    // Telemetry Watchdog: vehicles with no GPS update in last 5 minutes drop to offline
+    const STALE_CUTOFF_MS = 5 * 60 * 1000
     const staleCutoff = new Date(Date.now() - STALE_CUTOFF_MS)
 
     await prisma.vehicle.updateMany({
@@ -52,7 +52,7 @@ export async function GET() {
       data: { isOnline: false },
     })
 
-    // 3. Total Active Autos on Duty (strictly isOnline: true and telemetry within 30s)
+    // 3. Total Active Autos on Duty (strictly isOnline: true and telemetry within 5 mins)
     const totalActiveAutosOnDuty = await prisma.vehicle.count({
       where: {
         isOnline: true,

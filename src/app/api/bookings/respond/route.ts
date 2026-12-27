@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@prisma/client'
-import { broadcastRealtimeEvent } from '@/lib/realtime'
+import { broadcastRealtimeEvent } from '@/server/realtime/realtime'
 
 export const dynamic = 'force-dynamic'
 

@@ -1,7 +1,7 @@
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/authOptions'
+import { authOptions } from '@/server/auth/authOptions'
 import LandingHero from '@/components/LandingHero'
 
 export const dynamic = 'force-dynamic'

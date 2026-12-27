@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import prisma from '@/lib/prisma'
-import { broadcastRealtimeEvent } from '@/lib/realtime'
+import { broadcastRealtimeEvent } from '@/server/realtime/realtime'
 
 export const dynamic = 'force-dynamic'
 

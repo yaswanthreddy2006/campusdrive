@@ -73,7 +73,7 @@ export async function POST(req: Request) {
     })
 
     // Instant real-time broadcast to student map and booking selectors!
-    const { broadcastRealtimeEvent } = await import('@/lib/realtime')
+    const { broadcastRealtimeEvent } = await import('@/server/realtime/realtime')
     broadcastRealtimeEvent('shuttles_gps', 'seats_updated', {
       vehicleId: updatedVehicle.id,
       availableSeats: updatedVehicle.availableSeats,

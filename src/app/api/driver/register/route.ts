@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
-import { adminAuth } from '@/lib/firebaseAdmin'
+import { validateVerificationToken } from '@/server/otp/otpDev'
 
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: Request) {
   try {
-    const { name, phone, idToken, vehicleName, vehicleNumber, mpin } = await req.json()
+    const { name, phone, idToken, verificationToken, vehicleName, vehicleNumber, mpin } = await req.json()
 
     if (!name || !name.trim()) {
       return NextResponse.json(
@@ -45,24 +45,21 @@ export async function POST(req: Request) {
       )
     }
 
-    // Verify Firebase token if provided
-    if (idToken) {
-      try {
-        const decodedToken = await adminAuth.verifyIdToken(idToken)
-        const verifiedPhone = decodedToken.phone_number?.replace(/\D/g, '') || ''
-        if (!verifiedPhone.endsWith(cleanPhone)) {
-          return NextResponse.json(
-            { error: 'Verified phone does not match entered phone number.' },
-            { status: 401 }
-          )
-        }
-      } catch (tokenErr) {
-        console.error('Firebase token verification error during registration:', tokenErr)
+    // Verify OTP session token
+    const token = verificationToken || idToken
+    if (token) {
+      const isValid = validateVerificationToken(token, cleanPhone)
+      if (!isValid) {
         return NextResponse.json(
           { error: 'Invalid or expired OTP session. Please verify phone again.' },
           { status: 401 }
         )
       }
+    } else {
+      return NextResponse.json(
+        { error: 'Phone verification is required. Please verify phone via OTP.' },
+        { status: 401 }
+      )
     }
 
     const formattedVehicleNo = vehicleName?.trim()
@@ -81,10 +78,21 @@ export async function POST(req: Request) {
       },
     })
 
+    // Check if driver has already registered with this mobile number and MPIN
+    if (existingUser && existingUser.pin) {
+      return NextResponse.json(
+        {
+          error: 'This mobile number is already registered. Please log in using your registered mobile number and MPIN.',
+          alreadyRegistered: true,
+        },
+        { status: 409 }
+      )
+    }
+
     let driverUser
 
     if (existingUser) {
-      // Update existing driver profile
+      // Complete registration for existing placeholder or partial user
       driverUser = await prisma.user.update({
         where: { id: existingUser.id },
         data: {
@@ -153,6 +161,15 @@ export async function POST(req: Request) {
       },
     })
   } catch (error: unknown) {
+    if (typeof error === 'object' && error !== null && 'code' in error && (error as { code: string }).code === 'P2002') {
+      return NextResponse.json(
+        {
+          error: 'This mobile number is already registered. Please log in using your registered mobile number and MPIN.',
+          alreadyRegistered: true,
+        },
+        { status: 409 }
+      )
+    }
     console.error('Driver registration error:', error)
     return NextResponse.json(
       { error: 'Failed to complete driver registration. Please try again.' },

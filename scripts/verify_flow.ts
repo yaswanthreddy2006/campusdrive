@@ -1,5 +1,5 @@
 import { PrismaClient, BookingStatus } from '@prisma/client'
-import { realtimeBus, RealtimeMessage } from '../src/lib/realtime'
+import { realtimeBus, RealtimeMessage } from '../src/server/realtime/realtime'
 
 const prisma = new PrismaClient()
 
@@ -168,7 +168,7 @@ async function runTests() {
   const booking1 = booking1Result.booking
 
   // Emit realtime
-  const { broadcastRealtimeEvent } = await import('../src/lib/realtime')
+  const { broadcastRealtimeEvent } = await import('../src/server/realtime/realtime')
   broadcastRealtimeEvent(`vehicle_${vehicle.id}`, 'booking_created', booking1)
   broadcastRealtimeEvent(`student_${student1.id}`, 'booking_created', booking1)
 

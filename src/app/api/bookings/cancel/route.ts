@@ -74,7 +74,7 @@ export async function POST(req: Request) {
     })
 
     // Instant real-time broadcast to student, driver, and global GPS monitor!
-    const { broadcastRealtimeEvent } = await import('@/lib/realtime')
+    const { broadcastRealtimeEvent } = await import('@/server/realtime/realtime')
     broadcastRealtimeEvent(`student_${result.booking.studentId}`, 'booking_updated', result.booking)
     broadcastRealtimeEvent(`vehicle_${result.booking.vehicleId}`, 'booking_updated', result.booking)
     broadcastRealtimeEvent('shuttles_gps', 'seats_updated', {
