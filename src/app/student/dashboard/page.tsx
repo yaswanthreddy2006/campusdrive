@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useSession, signOut } from 'next-auth/react'
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import dynamic from 'next/dynamic'
 import {
   Bus,
@@ -25,10 +26,10 @@ import {
   PhoneCall,
   Navigation,
 } from 'lucide-react'
-import { ShuttleItem } from '@/components/DriverMap'
+import { ShuttleItem } from '@/features/student/components/DriverMap'
 
-const DriverMap = dynamic(() => import('@/components/DriverMap'), { ssr: false })
-const QrScanner = dynamic(() => import('@/components/QrScanner'), { ssr: false })
+const DriverMap = dynamic(() => import('@/features/student/components/DriverMap'), { ssr: false })
+const QrScanner = dynamic(() => import('@/features/booking/components/QrScanner'), { ssr: false })
 
 interface LocationItem {
   id: string
@@ -73,12 +74,30 @@ function calculateDistanceMeters(lat1: number, lon1: number, lat2: number, lon2:
 }
 
 export default function StudentDashboardPage() {
+  const router = useRouter()
   const { data: session, status: authStatus } = useSession()
 
-  // Safely persist last_role=student once student session is active
+  // Redirect administrator to admin dashboard if they land on student dashboard
+  useEffect(() => {
+    if (authStatus === 'authenticated' && session?.user) {
+      const email = session.user.email?.toLowerCase().trim()
+      const isAdmin = session.user.role === 'ADMIN' || email === 'yaswanthputluru@gmail.com'
+      if (isAdmin) {
+        router.replace('/admin/dashboard')
+      }
+    }
+  }, [authStatus, session, router])
+
+  // Safely persist last_role once student session is active
   useEffect(() => {
     if (authStatus === 'authenticated' && session?.user && typeof document !== 'undefined') {
-      document.cookie = 'last_role=student; path=/; max-age=31536000; SameSite=Lax'
+      const email = session.user.email?.toLowerCase().trim()
+      const isAdmin = session.user.role === 'ADMIN' || email === 'yaswanthputluru@gmail.com'
+      if (!isAdmin) {
+        document.cookie = 'last_role=student; path=/; max-age=31536000; SameSite=Lax'
+      } else {
+        document.cookie = 'last_role=admin; path=/; max-age=31536000; SameSite=Lax'
+      }
     }
   }, [authStatus, session?.user])
 

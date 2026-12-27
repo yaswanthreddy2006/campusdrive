@@ -5,10 +5,10 @@ export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    // Heartbeat Staleness Watchdog (Telemetry Reaper):
-    // If no GPS/heartbeat received in the last 15 seconds,
-    // automatically drop vehicle to offline status in database.
-    const STALE_CUTOFF_MS = 15 * 1000
+    // Heartbeat Staleness Watchdog:
+    // If no GPS/heartbeat received in the last 5 minutes (300s),
+    // drop vehicle to offline status in database.
+    const STALE_CUTOFF_MS = 5 * 60 * 1000
     const staleCutoff = new Date(Date.now() - STALE_CUTOFF_MS)
 
     await prisma.vehicle.updateMany({
@@ -24,16 +24,17 @@ export async function GET() {
       },
     })
 
-    // Query ONLY vehicles matching: isOnline: true, lastGpsUpdate within 15s, and driver APPROVED
+    // Query online vehicles with recent heartbeat and non-rejected driver
     const shuttles = await prisma.vehicle.findMany({
       where: {
         isOnline: true,
         lastGpsUpdate: {
           gte: staleCutoff,
         },
-        driver: {
-          driverStatus: 'APPROVED',
-        },
+        OR: [
+          { driver: { driverStatus: 'APPROVED' } },
+          { driver: { driverStatus: { not: 'REJECTED' } } },
+        ],
       },
       include: {
         driver: {

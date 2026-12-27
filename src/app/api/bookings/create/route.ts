@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server'
 import { getServerSession } from 'next-auth'
-import { authOptions } from '@/lib/authOptions'
+import { authOptions } from '@/server/auth/authOptions'
 import prisma from '@/lib/prisma'
 import { BookingStatus } from '@prisma/client'
-import { broadcastRealtimeEvent } from '@/lib/realtime'
+import { broadcastRealtimeEvent } from '@/server/realtime/realtime'
 
 export const dynamic = 'force-dynamic'
 
@@ -91,9 +91,15 @@ export async function POST(req: Request) {
           where: { id: requestedVehicleId },
           include: { driver: true },
         })
-        if (!target || !target.isOnline || target.driver?.driverStatus !== 'APPROVED') {
+        if (!target || !target.isOnline || target.driver?.driverStatus === 'REJECTED') {
           const anyOnlineDriver = await tx.vehicle.findFirst({
-            where: { isOnline: true, driver: { driverStatus: 'APPROVED' } },
+            where: {
+              isOnline: true,
+              OR: [
+                { driver: { driverStatus: 'APPROVED' } },
+                { driver: { driverStatus: { not: 'REJECTED' } } },
+              ],
+            },
           })
           if (!anyOnlineDriver) {
             throw new Error('Sorry, no drivers are on duty right now. Please try again later.')
@@ -110,9 +116,10 @@ export async function POST(req: Request) {
         vehicle = await tx.vehicle.findFirst({
           where: {
             isOnline: true,
-            driver: {
-              driverStatus: 'APPROVED',
-            },
+            OR: [
+              { driver: { driverStatus: 'APPROVED' } },
+              { driver: { driverStatus: { not: 'REJECTED' } } },
+            ],
             availableSeats: {
               gte: numSeats,
             },
@@ -128,9 +135,10 @@ export async function POST(req: Request) {
           const anyOnlineDriver = await tx.vehicle.findFirst({
             where: {
               isOnline: true,
-              driver: {
-                driverStatus: 'APPROVED',
-              },
+              OR: [
+                { driver: { driverStatus: 'APPROVED' } },
+                { driver: { driverStatus: { not: 'REJECTED' } } },
+              ],
             },
           })
           if (!anyOnlineDriver) {

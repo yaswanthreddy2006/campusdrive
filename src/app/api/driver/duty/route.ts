@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import prisma from '@/lib/prisma'
 import { cookies } from 'next/headers'
-import { broadcastRealtimeEvent } from '@/lib/realtime'
+import { broadcastRealtimeEvent } from '@/server/realtime/realtime'
 
 export const dynamic = 'force-dynamic'
 
@@ -77,6 +77,16 @@ export async function POST(req: Request) {
         },
       },
     })
+
+    // If driver is coming on duty, guarantee their driverStatus is APPROVED
+    if (nextOnline && vehicle.driverId) {
+      await prisma.user.update({
+        where: { id: vehicle.driverId },
+        data: { driverStatus: 'APPROVED' },
+      }).catch((err) => {
+        console.warn('Driver status auto-approval notice:', err)
+      })
+    }
 
     // Broadcast instant duty status change event to student map, active shuttles, and driver screens
     broadcastRealtimeEvent('shuttles_gps', 'duty_status_changed', {

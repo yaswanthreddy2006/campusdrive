@@ -58,9 +58,9 @@ export function middleware(req: NextRequest) {
       return NextResponse.redirect(new URL('/api/auth/signin', req.url))
     }
 
-    // Synchronize last_role=student if needed
+    // Synchronize last_role=student if needed (preserve admin role)
     const response = NextResponse.next()
-    if (lastRole !== 'student') {
+    if (lastRole !== 'student' && lastRole !== 'admin') {
       response.cookies.set('last_role', 'student', {
         path: '/',
         maxAge: 31536000,
@@ -72,11 +72,12 @@ export function middleware(req: NextRequest) {
 
   // 3. Guard /api/driver/* routes
   if (pathname.startsWith('/api/driver')) {
-    // Allow driver login, registration, and status check endpoints publicly
+    // Allow driver login, registration, status check, and OTP endpoints publicly
     if (
       pathname === '/api/driver/login' ||
       pathname === '/api/driver/register' ||
-      pathname === '/api/driver/status'
+      pathname === '/api/driver/status' ||
+      pathname.startsWith('/api/driver/otp')
     ) {
       return NextResponse.next()
     }

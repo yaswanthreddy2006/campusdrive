@@ -109,7 +109,7 @@ export async function POST(req: Request) {
         },
       })
 
-      const { broadcastRealtimeEvent } = await import('@/lib/realtime')
+      const { broadcastRealtimeEvent } = await import('@/server/realtime/realtime')
       broadcastRealtimeEvent('shuttles_gps', 'duty_status_changed', {
         vehicleId: updatedVehicle.id,
         isOnline: false,
@@ -126,32 +126,12 @@ export async function POST(req: Request) {
       })
     }
 
-    // 2. Strict reject: If the vehicle is currently offline in DB, all GPS updates are rejected!
-    // Turning on duty must be done explicitly via /api/driver/duty.
-    if (!vehicle.isOnline) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Vehicle is currently OFF DUTY. GPS updates rejected.',
-        },
-        { status: 400 }
-      )
-    }
-
-    // 3. Background GPS coordinate ping
-    if (!vehicle.isOnline) {
-      return NextResponse.json(
-        {
-          success: false,
-          message: 'Vehicle is currently OFF DUTY. GPS updates rejected.',
-        },
-        { status: 400 }
-      )
-    }
-
+    // 2. Active GPS coordinate update or heartbeat
+    // Keeps vehicle online while telemetry is actively broadcasted
     const updatedVehicle = await prisma.vehicle.update({
       where: { id: vehicle.id },
       data: {
+        isOnline: true,
         ...(latitude !== undefined && latitude !== null
           ? { currentLat: Number(latitude) }
           : {}),
@@ -171,7 +151,12 @@ export async function POST(req: Request) {
     })
 
     // Instant real-time broadcast to student map and driver dashboards!
-    const { broadcastRealtimeEvent } = await import('@/lib/realtime')
+    const { broadcastRealtimeEvent } = await import('@/server/realtime/realtime')
+    broadcastRealtimeEvent('shuttles_gps', 'duty_status_changed', {
+      vehicleId: updatedVehicle.id,
+      isOnline: true,
+      vehicle: updatedVehicle,
+    })
     broadcastRealtimeEvent('shuttles_gps', 'shuttle_moved', updatedVehicle)
     broadcastRealtimeEvent(`vehicle_${updatedVehicle.id}`, 'shuttle_moved', updatedVehicle)
 
@@ -179,6 +164,7 @@ export async function POST(req: Request) {
       success: true,
       message: 'Driver location updated successfully.',
       vehicle: updatedVehicle,
+      isOnline: true,
     })
   } catch (error: unknown) {
     console.error('Error updating driver location:', error)

@@ -19,6 +19,7 @@ import {
   Zap,
   CheckCircle2,
   RefreshCw,
+  Building2,
 } from 'lucide-react'
 
 const CAMPUS_STOPS = [
@@ -69,6 +70,9 @@ export default function LandingHero({ lastRole }: LandingHeroProps) {
     const timer = setInterval(checkOperatingHours, 30000)
     return () => clearInterval(timer)
   }, [])
+
+  const userEmail = session?.user?.email?.toLowerCase().trim()
+  const isAdmin = session?.user?.role === 'ADMIN' || userEmail === 'yaswanthputluru@gmail.com'
 
   const handleStudentSignIn = () => {
     signIn('google', { callbackUrl: '/student/dashboard', prompt: 'select_account' })
@@ -123,10 +127,11 @@ export default function LandingHero({ lastRole }: LandingHeroProps) {
             {status === 'authenticated' && session?.user ? (
               <div className="flex items-center gap-2">
                 <Link
-                  href="/student/dashboard"
+                  href={isAdmin ? '/admin/dashboard' : '/student/dashboard'}
                   className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs sm:text-sm shadow-md transition-all flex items-center gap-1.5"
                 >
-                  <span>Dashboard</span>
+                  {isAdmin && <Building2 className="w-3.5 h-3.5" />}
+                  <span>{isAdmin ? 'Admin Console' : 'Dashboard'}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
 
@@ -139,14 +144,7 @@ export default function LandingHero({ lastRole }: LandingHeroProps) {
                   <LogOut className="w-4 h-4" />
                 </button>
               </div>
-            ) : (
-              <Link
-                href="/api/auth/signin"
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-semibold text-xs sm:text-sm shadow-md shadow-blue-900/40 transition-all active:scale-[0.98]"
-              >
-                Login
-              </Link>
-            )}
+            ) : null}
           </div>
         </div>
       </header>
@@ -218,8 +216,35 @@ export default function LandingHero({ lastRole }: LandingHeroProps) {
 
         {/* Role-Aware Action Buttons Section */}
         <div className="w-full max-w-md space-y-3 pt-2">
-          {/* CASE 1: Student is the last active role */}
-          {lastRole === 'student' && (
+          {/* CASE 0: Logged in Administrator */}
+          {status === 'authenticated' && isAdmin && (
+            <div className="space-y-3">
+              <Link
+                id="admin-dashboard-btn"
+                href="/admin/dashboard"
+                className="w-full relative group overflow-hidden p-4 rounded-2xl bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 text-white font-bold text-sm shadow-xl shadow-violet-950/60 transition-all duration-200 active:scale-[0.98] flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-white backdrop-blur-sm group-hover:scale-105 transition-transform shrink-0">
+                    <Building2 className="w-5 h-5" />
+                  </div>
+                  <div className="text-left min-w-0">
+                    <div className="text-sm sm:text-base font-bold text-white flex items-center gap-1.5 truncate">
+                      <span>Enter Admin Operations Console</span>
+                      <ShieldCheck className="w-4 h-4 text-emerald-300 shrink-0" />
+                    </div>
+                    <div className="text-[13px] text-blue-100/90 font-normal truncate">
+                      Authorized: {userEmail}
+                    </div>
+                  </div>
+                </div>
+                <ArrowRight className="w-5 h-5 text-white/90 group-hover:translate-x-1 transition-transform shrink-0" />
+              </Link>
+            </div>
+          )}
+
+          {/* CASE 1: Student is the last active role (when not admin) */}
+          {(!isAdmin || status !== 'authenticated') && lastRole === 'student' && (
             <div className="space-y-3">
               {/* Primary Student Login CTA */}
               <button
@@ -245,23 +270,11 @@ export default function LandingHero({ lastRole }: LandingHeroProps) {
                 </div>
                 <ArrowRight className="w-5 h-5 text-white/90 group-hover:translate-x-1 transition-transform shrink-0" />
               </button>
-
-              {/* Subtle Driver Link */}
-              <div className="pt-1 text-center">
-                <Link
-                  id="driver-portal-btn"
-                  href="/driver/login"
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-slate-400 hover:text-blue-400 transition-colors py-1 group font-medium"
-                >
-                  <span>I&apos;m a driver</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </Link>
-              </div>
             </div>
           )}
 
-          {/* CASE 2: Driver is the last active role */}
-          {lastRole === 'driver' && (
+          {/* CASE 2: Driver is the last active role (when not admin) */}
+          {(!isAdmin || status !== 'authenticated') && lastRole === 'driver' && (
             <div className="space-y-3">
               {/* Primary Driver Portal CTA */}
               <Link
@@ -285,23 +298,11 @@ export default function LandingHero({ lastRole }: LandingHeroProps) {
                 </div>
                 <ArrowRight className="w-5 h-5 text-white/90 group-hover:translate-x-1 transition-transform shrink-0" />
               </Link>
-
-              {/* Subtle Student Link */}
-              <div className="pt-1 text-center">
-                <Link
-                  id="student-login-btn"
-                  href="/student/dashboard"
-                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm text-slate-400 hover:text-blue-400 transition-colors py-1 group font-medium"
-                >
-                  <span>I&apos;m a student</span>
-                  <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
-                </Link>
-              </div>
             </div>
           )}
 
-          {/* CASE 3: No role cookie exists -> Render both buttons */}
-          {!lastRole && (
+          {/* CASE 3: No role cookie exists (when not admin) */}
+          {(!isAdmin || status !== 'authenticated') && !lastRole && (
             <div className="space-y-3">
               {/* Primary CTA: Student Login (KLU Email) */}
               <button

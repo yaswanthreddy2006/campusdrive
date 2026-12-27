@@ -29,8 +29,8 @@ import {
 } from 'lucide-react'
 import { calculateRoadDistance, formatDistanceAndEta, RouteInfo } from '@/lib/routing'
 
-const PaymentModal = dynamic(() => import('@/components/PaymentModal'), { ssr: false })
-const RefillSeatsModal = dynamic(() => import('@/components/RefillSeatsModal'), { ssr: false })
+const PaymentModal = dynamic(() => import('@/features/driver/components/PaymentModal'), { ssr: false })
+const RefillSeatsModal = dynamic(() => import('@/features/driver/components/RefillSeatsModal'), { ssr: false })
 
 interface VehicleData {
   id: string
@@ -244,14 +244,10 @@ export default function DriverDashboardPage() {
           sessionStorage.setItem('driver_tab_vehicle_id', data.vehicle.id)
         }
 
-        // STRICT RULE: Only driver can toggle on duty. Never automatically flip duty switch to ON.
-        // If driver is currently OFF DUTY in this session, ensure vehicle in DB is not showing online.
-        if (!isOnDutyRef.current && data.vehicle.isOnline) {
-          fetch('/api/driver/duty', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ vehicleId: data.vehicle.id, isOnline: false }),
-          }).catch(() => {})
+        // Synchronize driver shift status with server database
+        if (data.vehicle.isOnline && !isOnDutyRef.current) {
+          setIsOnDuty(true)
+          isOnDutyRef.current = true
         }
 
         if (data.vehicle.currentLat && data.vehicle.currentLng) {
@@ -352,28 +348,17 @@ export default function DriverDashboardPage() {
       if (nextState) {
         setStatusMsg('On Duty active! Shuttle is online and accepting student requests.')
         setLocationPromptNeeded(false)
-        await Promise.all([
-          fetch('/api/driver/location', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              vehicleId: activeVehicleId,
-              isOnline: true,
-              latitude: currentCoords.lat,
-              longitude: currentCoords.lng,
-            }),
+        await fetch('/api/driver/duty', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            vehicleId: activeVehicleId,
+            isOnline: true,
+            latitude: currentCoords.lat,
+            longitude: currentCoords.lng,
           }),
-          fetch('/api/driver/duty', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              vehicleId: activeVehicleId,
-              isOnline: true,
-              latitude: currentCoords.lat,
-              longitude: currentCoords.lng,
-            }),
-          }),
-        ])
+        })
+        await broadcastLocation(currentCoords.lat, currentCoords.lng)
 
         // Asynchronously check / acquire high-accuracy live device GPS
         if (!isSimulatingGps && typeof navigator !== 'undefined' && 'geolocation' in navigator) {
@@ -400,24 +385,22 @@ export default function DriverDashboardPage() {
         stopBroadcasting()
         setLocationPromptNeeded(false)
         setStatusMsg('Off Duty. Location broadcasting stopped. Shuttle is offline.')
-        await Promise.all([
-          fetch('/api/driver/location', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              vehicleId: activeVehicleId,
-              isOnline: false,
-            }),
+        await fetch('/api/driver/duty', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            vehicleId: activeVehicleId,
+            isOnline: false,
           }),
-          fetch('/api/driver/duty', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              vehicleId: activeVehicleId,
-              isOnline: false,
-            }),
+        })
+        await fetch('/api/driver/location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            vehicleId: activeVehicleId,
+            isOnline: false,
           }),
-        ])
+        }).catch(() => {})
       }
     } catch (err) {
       console.error('Error toggling duty status:', err)
@@ -516,21 +499,30 @@ export default function DriverDashboardPage() {
     }
   }, [isOnDuty, currentCoords.lat, currentCoords.lng, broadcastLocation])
 
-  // Broadcast offline beacon if driver closes browser or navigates away
+  // Broadcast offline beacon ONLY when driver window/tab is explicitly closed (beforeunload)
+  // (NOTE: We deliberately DO NOT listen to pagehide, as pagehide triggers when switching tabs or backgrounding!)
   useEffect(() => {
     const handleUnload = () => {
-      if (isOnDuty && vehicle?.id && typeof navigator !== 'undefined' && navigator.sendBeacon) {
+      if (isOnDutyRef.current && vehicle?.id && typeof navigator !== 'undefined' && navigator.sendBeacon) {
         navigator.sendBeacon('/api/driver/offline', JSON.stringify({ vehicleId: vehicle.id }))
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && isOnDutyRef.current) {
+        // Driver returned to tab: immediately send fresh location ping and sync
+        broadcastLocation(currentCoords.lat, currentCoords.lng)
+        fetchDriverData()
+      }
+    }
+
     window.addEventListener('beforeunload', handleUnload)
-    window.addEventListener('pagehide', handleUnload)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => {
       window.removeEventListener('beforeunload', handleUnload)
-      window.removeEventListener('pagehide', handleUnload)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [isOnDuty, vehicle?.id])
+  }, [vehicle?.id, currentCoords.lat, currentCoords.lng, broadcastLocation, fetchDriverData])
 
   const handleLogout = async () => {
     try {

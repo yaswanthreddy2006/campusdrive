@@ -1,4 +1,4 @@
-import { realtimeBus, RealtimeMessage } from '@/lib/realtime'
+import { realtimeBus, RealtimeMessage } from '@/server/realtime/realtime'
 
 export const dynamic = 'force-dynamic'
 
